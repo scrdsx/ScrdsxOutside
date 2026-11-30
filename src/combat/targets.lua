@@ -63,7 +63,9 @@ function Targets.IsShielded(ch)
 end
 
 function Targets.IsDowned(ch)
-	return ch:GetAttribute("Downed") == true or ch:GetAttribute("Crawl") == true or ch:GetAttribute("Ragdolled") == true
+	-- Ragdolled is NOT used: it is true for ~1.3 s at the moment of going down and then false again (second report), and can
+	-- be set on players who are still up; Downed stays true for the whole down, Crawl follows it
+	return ch:GetAttribute("Downed") == true or ch:GetAttribute("Crawl") == true
 end
 
 -- the character if this player may be shot right now, nil otherwise
