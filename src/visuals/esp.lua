@@ -202,8 +202,10 @@ local function update()
 					if now - (e.slow or 0) > 0.25 then
 						e.slow = now + math.random() * 0.05
 						e.seen = ESP.VisibleTint and enemy and head and ESP.CanSee(head, ch, camPos) or false
-						local tool = ESP.Weapon and ch:FindFirstChildOfClass("Tool")
-						e.wepText = tool and tool.Name or ""
+						-- Outside has no Tools: the held gun's name is the character attribute "Weapon" (outside_report)
+						local w = ESP.Weapon and ch:GetAttribute("Weapon")
+						if type(w) ~= "string" then local tool = ESP.Weapon and ch:FindFirstChildOfClass("Tool"); w = tool and tool.Name end
+						e.wepText = w or ""
 					end
 					local c = (not enemy) and ESP.TeamColor or (e.seen and ESP.VisibleColor or ESP.EnemyColor)
 					local h = math.max(bot.Y - top.Y, 6)

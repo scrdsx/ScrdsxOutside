@@ -1,8 +1,10 @@
 -- Gun + movement mods: no recoil, no spread, no camera shake, infinite stamina.
--- Outside [BETA]: the game's gun tables are NOT known yet, so this is the generic version: it walks the Lua heap (getgc) for tables
--- with recoil / spread / shake / stamina style keys and pins those numbers every frame. Originals are restored when a mod goes off.
--- Once outside_report.txt shows the real config modules and live-state tables, point this at them directly (as ScrdsxReload did with
--- WeaponData / ClientState) — the generic scan can hit unrelated tables and can miss values kept in upvalues.
+-- From outside_report (2026-11-30): gun stats live in ReplicatedStorage.Shared.CoreWeaponData.Stats[gun] (Spread, AimSpread, Bloom,
+-- BloomMax, Recoil = 0 already, a Gta sub-table), camera tuning in Shared.CoreCameraData.Weapons[gun], recoil is read by
+-- Shared.CoreWeapons through Kick / HipKick / KickBase / KickMul / HipKickMul keys, stamina by Shared.CoreMove (Stamina / staminaMax).
+-- Those are all plain module tables, so the heap walk below reaches them: it pins recoil/kick, spread/bloom, shake keys to zero and
+-- stamina keys to their max. UNVERIFIED in game: which of the Kick keys actually drive the camera kick, and where the live stamina
+-- number sits (the scan shows counts in the status line).
 -- Keys that act as a speed / time / rate are never zeroed (the game divides by them).
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
