@@ -1,4 +1,9 @@
--- Tung Tung Sahur skin. Two styles:
+-- Tung Tung Sahur skin. Three styles:
+--   "Rigged" (default) a wooden Tung built on your own skeleton: the log rides your upper torso and every arm / leg / hand / foot
+--            gets its own stick that follows that body part each frame. Whatever animates your character (the game's run, walk,
+--            crouch, aim, crawl animations) moves the Tung's limbs the same way, so it runs, swings its arms and bends its knees.
+--            The pieces are anchored and placed every frame from the body part's CFrame (no welds into the character), so it
+--            works however the game animates the rig.
 --   "Model"  the free Creator Store model "Tung Tung Tung Sahur" by ArrogantArgon (asset 138151705692565, no scripts in it),
 --            loaded with game:GetObjects, scaled to your height and welded to your root part. It is a statue: it moves and
 --            turns with you but its limbs do not animate. If the executor has no GetObjects or the load fails, it falls
@@ -10,14 +15,16 @@ local Players = game:GetService("Players")
 local lp = Players.LocalPlayer
 
 local RunService = game:GetService("RunService")
-local Sahur = { Enabled = false, Bat = true, Size = 1, Style = "Model", Turn = 0, Info = "off" }
-Sahur.Styles = { "Model", "Simple" }
+local Sahur = { Enabled = false, Bat = true, Size = 1, Style = "Rigged", Turn = 0, Info = "off" }
+Sahur.Styles = { "Rigged", "Model", "Simple" }
 local ASSET = 138151705692565
 
 local WOOD = Color3.fromRGB(150, 103, 62)
 local WOOD_DARK = Color3.fromRGB(112, 74, 42)
 local BAT = Color3.fromRGB(196, 150, 96)
 local model, charConn
+local pieces = {} -- Rigged style: { part, bodyPart, offset } placed every frame
+local fpConn, fpHidden = nil, false
 local hidden = {} -- part -> original LocalTransparencyModifier / Transparency
 
 local function part(props)
@@ -114,6 +121,112 @@ local function buildSimple()
 	Sahur.Info = "on, simple (you see it, others see your normal avatar)"
 end
 
+
+-- RIGGED STYLE ------------------------------------------------------------------------------------------------------------------
+-- body part name -> kind. R15 first, R6 names as fallback (only the ones present are used).
+local LIMBS = {
+	{ "LeftUpperArm", "arm" }, { "LeftLowerArm", "arm" }, { "LeftHand", "hand" },
+	{ "RightUpperArm", "arm" }, { "RightLowerArm", "arm" }, { "RightHand", "hand" },
+	{ "LeftUpperLeg", "leg" }, { "LeftLowerLeg", "leg" }, { "LeftFoot", "foot" },
+	{ "RightUpperLeg", "leg" }, { "RightLowerLeg", "leg" }, { "RightFoot", "foot" },
+	{ "Left Arm", "arm" }, { "Right Arm", "arm" }, { "Left Leg", "leg" }, { "Right Leg", "leg" },
+}
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- a cylinder's long axis is X; this lays it along the body part's Y
+
+local function addPiece(props, body, offset)
+	local p = part(props)
+	p.Anchored = true
+	p.CFrame = body.CFrame * offset
+	p.Parent = model
+	pieces[#pieces + 1] = { p, body, offset }
+	return p
+end
+
+local function buildRigged()
+	local ch = lp.Character
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	local ut = ch and (ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso"))
+	if not (hrp and hum and ut) then Sahur.Info = "no character / torso"; return false end
+	local lt = ch:FindFirstChild("LowerTorso") or ut
+	local head = ch:FindFirstChild("Head")
+	if model then model:Destroy() end
+	table.clear(pieces)
+	local s = Sahur.Size
+	model = Instance.new("Model")
+	model.Name = tostring(math.random(1e6, 9e6))
+
+	-- the log runs from the bottom of the hips to the top of the head, measured along the root's up axis
+	local up = hrp.CFrame.UpVector
+	local function along(v) return (v - hrp.Position):Dot(up) end
+	local bottom = along(lt.Position) - lt.Size.Y / 2
+	local top = head and (along(head.Position) + head.Size.Y / 2 + 0.15) or (along(ut.Position) + ut.Size.Y * 1.4)
+	local logH = math.max(top - bottom, 2) * (0.9 + 0.1 * s)
+	local logD = math.max(ut.Size.X, 1.4) * 1.1 * s
+	local rot = hrp.CFrame - hrp.Position
+	local logCF = CFrame.new(hrp.Position + up * (bottom + logH / 2)) * rot
+	local function onTorso(worldCF) return ut.CFrame:ToObjectSpace(worldCF) end
+
+	addPiece({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(logH, logD, logD), Color = WOOD }, ut, onTorso(logCF) * UPRIGHT)
+	for _, y in ipairs({ logH / 2 - 0.08 * s, -logH / 2 + 0.08 * s }) do
+		addPiece({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.16 * s, logD + 0.08, logD + 0.08), Color = WOOD_DARK },
+			ut, onTorso(logCF * CFrame.new(0, y, 0)) * UPRIGHT)
+	end
+	local plate = addPiece({ Size = Vector3.new(logD * 0.86, logD * 0.86, 0.05), Transparency = 1 }, ut,
+		onTorso(logCF * CFrame.new(0, logH * 0.22, -logD / 2 - 0.03)))
+	face(plate)
+
+	-- one stick per arm / leg segment, a knob per hand, a block per foot; each follows its own body part
+	local limbD, n = 0.4 * s, 0
+	local seen = {}
+	for _, l in ipairs(LIMBS) do
+		local body = ch:FindFirstChild(l[1])
+		if body and body:IsA("BasePart") and not seen[body] then
+			seen[body] = true
+			n = n + 1
+			local k, len = l[2], body.Size.Y
+			if k == "arm" or k == "leg" then
+				local d = (k == "leg") and limbD * 1.15 or limbD
+				addPiece({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(len * 1.08, d, d), Color = WOOD_DARK }, body, UPRIGHT)
+			elseif k == "hand" then
+				addPiece({ Shape = Enum.PartType.Ball, Size = Vector3.new(limbD * 1.35, limbD * 1.35, limbD * 1.35), Color = WOOD_DARK }, body, CFrame.new())
+			elseif k == "foot" then
+				addPiece({ Size = Vector3.new(limbD * 1.3, math.max(body.Size.Y, 0.25), math.max(body.Size.Z, 0.8)), Color = WOOD_DARK }, body, CFrame.new())
+			end
+		end
+	end
+	if n == 0 then model:Destroy(); model = nil; table.clear(pieces); Sahur.Info = "no limbs found on this rig"; return false end
+
+	-- the bat sits in the right hand, pointing forward and a bit up, so it swings with the arm
+	local hand = ch:FindFirstChild("RightHand") or ch:FindFirstChild("Right Arm")
+	if Sahur.Bat and hand then
+		local batL = 3.2 * s
+		local grip = hand.Name == "Right Arm" and CFrame.new(0, -hand.Size.Y / 2, 0) or CFrame.new()
+		addPiece({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(batL, 0.5 * s, 0.5 * s), Color = BAT }, hand,
+			grip * CFrame.Angles(math.rad(30), 0, 0) * CFrame.new(0, 0, -batL * 0.4) * CFrame.Angles(0, math.rad(90), 0))
+	end
+
+	-- in the camera, not the character: game scripts that walk the character never see (or move) these parts
+	model.Parent = workspace.CurrentCamera
+	hideBody(ch)
+	Sahur.Info = ("on, rigged: %d limbs follow your animations (you see it, others see your normal avatar)"):format(n)
+	return true
+end
+
+local renderName
+local function placePieces()
+	if #pieces == 0 then return end
+	for i = 1, #pieces do
+		local pc = pieces[i]
+		if not pc[2].Parent then -- died / respawned: drop the old rig, CharacterAdded builds a new one
+			if model then model:Destroy(); model = nil end
+			table.clear(pieces)
+			return
+		end
+		pc[1].CFrame = pc[2].CFrame * pc[3]
+	end
+end
+
 -- MODEL STYLE ------------------------------------------------------------------------------------------------------------------
 local template, loadErr
 local function loadTemplate()
@@ -172,6 +285,7 @@ local function buildModel()
 end
 
 local function build()
+	if Sahur.Style == "Rigged" and buildRigged() then return end
 	if Sahur.Style == "Model" and buildModel() then return end
 	buildSimple()
 	if Sahur.Style == "Model" and loadErr then Sahur.Info = "model failed (" .. loadErr .. "), using simple" end
@@ -180,6 +294,7 @@ end
 local function clear()
 	fpHidden = false
 	if model then pcall(function() model:Destroy() end); model = nil end
+	table.clear(pieces)
 	showBody()
 end
 
@@ -189,7 +304,6 @@ function Sahur.SetEnabled(v)
 end
 function Sahur.Rebuild() if Sahur.Enabled then clear(); build() end end
 
-local fpConn, fpHidden = nil, false
 local function firstPersonCheck()
 	if not model then return end
 	local cam = workspace.CurrentCamera
@@ -203,8 +317,13 @@ end
 
 function Sahur.Start()
 	fpConn = RunService.RenderStepped:Connect(function() if Sahur.Enabled then pcall(firstPersonCheck) end end)
+	-- rigged pieces: placed after every other render-step binding (the game's own camera / rig code)
+	renderName = "SOutsideTung" .. math.random(1e5, 9e5)
+	RunService:BindToRenderStep(renderName, Enum.RenderPriority.Last.Value + 50, function() if Sahur.Enabled then pcall(placePieces) end end)
 	charConn = lp.CharacterAdded:Connect(function(ch)
-		hidden, model = {}, nil
+		if model then pcall(function() model:Destroy() end) end -- the rigged model lives in the camera, so it outlives the old body
+		table.clear(pieces)
+		hidden, model, fpHidden = {}, nil, false
 		if not Sahur.Enabled then return end
 		ch:WaitForChild("HumanoidRootPart", 10)
 		task.wait(0.6) -- let the avatar finish loading so its parts get hidden too
@@ -221,6 +340,7 @@ end
 
 function Sahur.Destroy()
 	if fpConn then fpConn:Disconnect(); fpConn = nil end
+	if renderName then pcall(function() RunService:UnbindFromRenderStep(renderName) end); renderName = nil end
 	if charConn then charConn:Disconnect(); charConn = nil end
 	clear()
 	Sahur.Enabled = false
